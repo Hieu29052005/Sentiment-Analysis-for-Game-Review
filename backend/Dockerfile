@@ -32,4 +32,4 @@ COPY app.py lstm_model.py predictors.py backend/
 COPY web/ backend/web/
 USER 10001:10001
 EXPOSE 8080
-CMD ["sh", "-c", "exec python -m uvicorn backend.app:app --host 0.0.0.0 --port \"${PORT:-8080}\" --workers 1 --limit-concurrency 16"]
+CMD ["sh", "-c", "exec python -m uvicorn backend.app:app --host 0.0.0.0 --port \"${PORT:-8080}\" --workers 1 --limit-concurrency 128 --timeout-keep-alive 2"]

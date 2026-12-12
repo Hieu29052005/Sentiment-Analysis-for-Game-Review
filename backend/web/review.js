@@ -18,10 +18,8 @@ const formatScore = new Intl.NumberFormat("vi", {
 });
 const example = "I loved the gameplay and would recommend this game.";
 const idleMessage = emptyResult.textContent.trim();
-const requestTimeoutMs = 30_000;
-const xgboostRetryIntervalMs = 4_000;
-const xgboostWaitMs = 120_000;
-const xgboostLoadingMessage = "XGBoost đang nạp bộ embedding. Demo sẽ tự thử lại khi mô hình sẵn sàng.";
+const requestTimeoutMs = 40_000;
+const maxWaitMs = 180_000;
 
 function resetResult() {
   result.hidden = true;
@@ -63,35 +61,54 @@ function displayPrediction(prediction, requestedModel) {
   announcement.textContent = `Kết quả: ${labels[key]}, điểm ${formatScore.format(scores[key])}.`;
 }
 
+function showWaiting(message) {
+  if (emptyResult.textContent !== message) {
+    emptyResult.textContent = message;
+    announcement.textContent = message;
+  }
+}
+
 async function requestPrediction(text, requestedModel) {
   const body = JSON.stringify({ text, model: requestedModel });
-  const deadline = performance.now() + xgboostWaitMs;
-  let timeoutMs = requestTimeoutMs;
+  const deadline = performance.now() + maxWaitMs;
+  let backoffMs = 1_000;
 
-  while (true) {
-    const response = await fetch("/predict", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const payload = await response.json();
-    if (requestedModel !== "xgboost" || response.status !== 503 || payload.detail?.code !== "model_loading") {
-      return { response, payload };
+  while (performance.now() < deadline) {
+    const remainingMs = Math.max(1, Math.ceil(deadline - performance.now()));
+    let message = "Đang kết nối lại với máy chủ. Demo sẽ tự thử lại.";
+    let retryMs = backoffMs;
+    try {
+      const response = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(Math.min(requestTimeoutMs, remainingMs)),
+      });
+      // A gateway error can contain plain text or HTML instead of JSON.
+      const payload = await response.json().catch(() => null);
+      const code = payload?.detail?.code;
+      if (code === "model_unavailable" || ![429, 502, 503, 504].includes(response.status)) {
+        return { response, payload };
+      }
+      if (code === "model_loading") {
+        message = `Đang nạp ${resultModel.textContent}. Review sẽ được phân tích khi mô hình sẵn sàng.`;
+        retryMs = 4_000;
+      } else if (response.status === 429 || response.status === 503) {
+        message = "Máy chủ đang bận. Demo sẽ tự thử lại.";
+      }
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      if (retryAfter > 0) retryMs = retryAfter * 1_000;
+    } catch (error) {
+      if (error.name !== "TimeoutError" && error.name !== "TypeError") throw error;
     }
 
-    if (deadline - performance.now() <= xgboostRetryIntervalMs) return { response, payload };
-
-    if (emptyResult.textContent !== xgboostLoadingMessage) {
-      emptyResult.textContent = xgboostLoadingMessage;
-      announcement.textContent = xgboostLoadingMessage;
-    }
-    await new Promise((resolve) => setTimeout(resolve, xgboostRetryIntervalMs));
-
-    const remainingMs = Math.floor(deadline - performance.now());
-    if (remainingMs <= 0) return { response, payload };
-    timeoutMs = Math.min(requestTimeoutMs, remainingMs);
+    showWaiting(message);
+    const delay = retryMs + Math.random() * 500;
+    if (performance.now() + delay >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    backoffMs = Math.min(backoffMs * 2, 8_000);
   }
+  throw new Error("Prediction wait limit exceeded");
 }
 
 review.addEventListener("input", resetResult);
@@ -137,24 +154,22 @@ form.addEventListener("submit", async (event) => {
     }
 
     resetResult();
-    if (response.status === 413 && payload.detail?.code === "request_too_large") {
+    if (response.status === 413 && payload?.detail?.code === "request_too_large") {
       const maxKiB = payload.detail.max_bytes / 1024;
       showError(`Dữ liệu gửi đi vượt giới hạn ${maxKiB} KiB. Hãy rút ngắn review rồi thử lại.`, true);
-    } else if (response.status === 422 && payload.detail?.code === "review_too_long") {
+    } else if (response.status === 422 && payload?.detail?.code === "review_too_long") {
       const { tokens, max_tokens: maxTokens } = payload.detail;
       showError(`Review có ${tokens} ${unit}, vượt giới hạn ${maxTokens}. Hãy rút ngắn rồi thử lại.`, true);
-    } else if (response.status === 422 && payload.detail?.code === "empty_review") {
+    } else if (response.status === 422 && payload?.detail?.code === "empty_review") {
       showError("Nhập một review game bằng tiếng Anh.", true);
-    } else if (response.status === 503 && payload.detail?.code === "model_loading") {
-      showError("XGBoost vẫn đang nạp. Review đã được giữ để bạn thử lại.");
-    } else if (response.status === 503 && payload.detail?.code === "model_unavailable") {
+    } else if (response.status === 503 && payload?.detail?.code === "model_unavailable") {
       showError("Mô hình này hiện chưa sẵn sàng. Bạn có thể chọn mô hình khác.");
     } else {
-      showError("Không thể phân tích review lúc này. Hãy thử lại.");
+      showError("Chưa nhận được kết quả. Review đã được giữ để bạn thử lại.");
     }
   } catch {
     resetResult();
-    showError("Không thể phân tích review lúc này. Hãy thử lại.");
+    showError("Chưa nhận được kết quả. Review đã được giữ để bạn thử lại.");
   } finally {
     form.removeAttribute("aria-busy");
     analyze.disabled = false;

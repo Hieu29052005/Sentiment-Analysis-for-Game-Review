@@ -26,9 +26,11 @@ Gửi `POST /predict` với JSON có trường `text` chứa review tiếng Anh.
 
 Toàn bộ phần thân JSON của `POST /predict` được giới hạn ở 16 KiB (16.384 byte), bao gồm cả tên trường và ký tự phân cách. Khi vượt mức này, API trả HTTP 413 với `detail.code` là `request_too_large` và `detail.max_bytes` là `16384` trước khi phân tích JSON và đếm token.
 
-RoBERTa và XGBoost giới hạn 256 token theo tokenizer tương ứng. LSTM giới hạn 200 từ, tách theo khoảng trắng. Review quá dài trả HTTP 422 với mã `review_too_long`, độ dài đo được và giới hạn trong `detail.tokens` và `detail.max_tokens`. XGBoost trả HTTP 503 với mã `model_loading` trong lúc nạp EmbeddingGemma và `model_unavailable` nếu thiếu quyền tải hoặc không nạp được.
+RoBERTa và XGBoost giới hạn 256 token theo tokenizer tương ứng. LSTM giới hạn 200 từ, tách theo khoảng trắng. Review quá dài trả HTTP 422 với mã `review_too_long`, độ dài đo được và giới hạn trong `detail.tokens` và `detail.max_tokens`.
 
-Khi nhận `model_loading` từ XGBoost, giao diện giữ nguyên review và tự gửi lại yêu cầu mỗi 4 giây, trong tối đa 2 phút tính từ lần bấm Phân tích.
+Trang web có thể mở trong lúc các mô hình đang nạp ở nền. API trả HTTP 503 với mã `model_loading` nếu mô hình đang nạp hoặc `model_unavailable` nếu mô hình thiếu cấu hình hay nạp thất bại.
+
+Mỗi tiến trình xử lý tối đa 2 dự đoán cùng lúc và cho phép 16 yêu cầu chờ. Khi hàng đợi đầy, API trả HTTP 429 với mã `queue_full` và `Retry-After`. Giao diện giữ review và tự thử lại trong tối đa 3 phút nếu mô hình đang nạp, máy chủ bận hoặc kết nối tạm thời bị gián đoạn. Lỗi dữ liệu và `model_unavailable` được hiển thị ngay.
 
 ## Kiểm tra qua HTTP
 

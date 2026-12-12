@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -12,11 +13,11 @@ from pydantic import BaseModel
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .predictors import LstmPredictor, ReviewTooLong, RobertaPredictor, XgboostPredictor
-
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_PREDICT_BYTES = 16 * 1024
+INFERENCE_WORKERS = 2
+MAX_WAITING = 16
 ModelName = Literal["roberta", "lstm", "xgboost"]
 
 
@@ -80,27 +81,41 @@ class PredictionError(BaseModel):
     max_tokens: int | None = None
 
 
+def load_predictor(model: ModelName, directory: Path):
+    # Import Torch and Transformers on the loader thread so the web server can bind immediately.
+    from .predictors import LstmPredictor, RobertaPredictor, XgboostPredictor
+
+    if model == "roberta":
+        return RobertaPredictor(directory)
+    if model == "lstm":
+        return LstmPredictor(directory)
+    gemma_dir = os.environ.get("EMBEDDINGGEMMA_DIR")
+    return XgboostPredictor(
+        directory, Path(gemma_dir).resolve() if gemma_dir else None, os.environ.get("HF_TOKEN")
+    )
+
+
 @asynccontextmanager
 async def load_checkpoint(app: FastAPI):
-    roberta_dir = Path(os.environ.get("ROBERTA_MODEL_DIR", "roberta_run")).resolve()
-    lstm_dir = Path(os.environ.get("LSTM_MODEL_DIR", "lstm_run")).resolve()
-    app.state.predictors = {"roberta": RobertaPredictor(roberta_dir)}
-    if lstm_dir.is_dir():
-        app.state.predictors["lstm"] = LstmPredictor(lstm_dir)
-
-    app.state.xgboost = None
-    xgboost_dir = Path(os.environ.get("XGBOOST_MODEL_DIR", "xgboost")).resolve()
-    gemma_dir = os.environ.get("EMBEDDINGGEMMA_DIR")
-    token = os.environ.get("HF_TOKEN")
-    executor = ThreadPoolExecutor(max_workers=1)
-    if xgboost_dir.is_dir() and (gemma_dir or token):
-        app.state.xgboost = executor.submit(
-            XgboostPredictor, xgboost_dir, Path(gemma_dir).resolve() if gemma_dir else None, token
-        )
+    directories = {
+        "roberta": Path(os.environ.get("ROBERTA_MODEL_DIR", "roberta_run")).resolve(),
+        "lstm": Path(os.environ.get("LSTM_MODEL_DIR", "lstm_run")).resolve(),
+        "xgboost": Path(os.environ.get("XGBOOST_MODEL_DIR", "xgboost")).resolve(),
+    }
+    loader = ThreadPoolExecutor(max_workers=1)
+    app.state.inference = ThreadPoolExecutor(max_workers=INFERENCE_WORKERS)
+    app.state.slots = asyncio.Semaphore(INFERENCE_WORKERS + MAX_WAITING)
+    app.state.predictors = {}
     try:
+        for model, directory in directories.items():
+            if model == "xgboost" and not (os.environ.get("EMBEDDINGGEMMA_DIR") or os.environ.get("HF_TOKEN")):
+                continue
+            if model == "roberta" or directory.is_dir():
+                app.state.predictors[model] = loader.submit(load_predictor, model, directory)
         yield
     finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        loader.shutdown(wait=False, cancel_futures=True)
+        app.state.inference.shutdown(wait=False, cancel_futures=True)
 
 
 app = FastAPI(title="Game Review Sentiment API", lifespan=load_checkpoint)
@@ -114,25 +129,23 @@ def index() -> FileResponse:
 
 
 def get_predictor(model: ModelName, request: Request):
-    state = request.app.state
-    if model == "xgboost" and state.xgboost is not None:
-        if not state.xgboost.done():
+    future = request.app.state.predictors.get(model)
+    if future is not None:
+        if not future.done():
             raise HTTPException(503, detail={
-                "code": "model_loading", "message": "XGBoost is loading."
-            })
+                "code": "model_loading", "message": f"{model} is loading."
+            }, headers={"Retry-After": "4"})
         try:
-            return state.xgboost.result()
+            return future.result()
         except Exception as error:
-            logger.warning("XGBoost failed to load: %s", type(error).__name__)
-    elif model in state.predictors:
-        return state.predictors[model]
+            logger.warning("%s failed to load: %s", model, type(error).__name__)
     raise HTTPException(503, detail={
         "code": "model_unavailable", "message": "This model is unavailable."
     })
 
 
 @app.post("/predict", response_model=Prediction)
-def predict(review: Review, request: Request) -> Prediction:
+async def predict(review: Review, request: Request) -> Prediction:
     text = review.text.strip()
     if not text:
         detail = PredictionError(
@@ -141,10 +154,26 @@ def predict(review: Review, request: Request) -> Prediction:
         raise HTTPException(status_code=422, detail=detail.model_dump(exclude_none=True))
 
     predictor = get_predictor(review.model, request)
+    state = request.app.state
+    if state.slots.locked():
+        raise HTTPException(429, detail={
+            "code": "queue_full", "message": "The prediction queue is full."
+        }, headers={"Retry-After": "2"})
+
+    # Bound queued work as well as active CPU jobs. Never block the event loop on inference.
+    async with state.slots:
+        return await asyncio.get_running_loop().run_in_executor(
+            state.inference, run_prediction, predictor, review.model, text
+        )
+
+
+def run_prediction(predictor, model: ModelName, text: str) -> Prediction:
+    from .predictors import ReviewTooLong
+
     try:
         scores = predictor.predict(text)
     except ReviewTooLong as error:
-        unit = "words" if review.model == "lstm" else "tokens"
+        unit = "words" if model == "lstm" else "tokens"
         detail = PredictionError(
             code="review_too_long",
             message=f"Shorten the review to at most {error.limit} {unit}.",
@@ -153,5 +182,5 @@ def predict(review: Review, request: Request) -> Prediction:
         )
         raise HTTPException(422, detail=detail.model_dump(exclude_none=True)) from error
     return Prediction(
-        model=review.model, label=max(scores, key=scores.__getitem__), scores=scores
+        model=model, label=max(scores, key=scores.__getitem__), scores=scores
     )
