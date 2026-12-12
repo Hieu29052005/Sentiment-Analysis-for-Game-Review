@@ -6,15 +6,60 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .predictors import LstmPredictor, ReviewTooLong, RobertaPredictor, XgboostPredictor
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent / "web"
+MAX_PREDICT_BYTES = 16 * 1024
 ModelName = Literal["roberta", "lstm", "xgboost"]
+
+
+class PredictBodyLimit:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/predict":
+            await self.app(scope, receive, send)
+            return
+
+        detail = {
+            "code": "request_too_large",
+            "message": f"Request body exceeds {MAX_PREDICT_BYTES} bytes.",
+            "max_bytes": MAX_PREDICT_BYTES,
+        }
+        try:
+            length = int(Headers(scope=scope).get("content-length", "0"))
+        except ValueError:
+            length = -1
+        if length < 0:
+            response = JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
+            await response(scope, receive, send)
+            return
+        if length > MAX_PREDICT_BYTES:
+            response = JSONResponse({"detail": detail}, status_code=413)
+            await response(scope, receive, send)
+            return
+
+        # Count the actual bytes before FastAPI parses JSON, including chunked uploads.
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > MAX_PREDICT_BYTES:
+                    raise HTTPException(status_code=413, detail=detail)
+            return message
+
+        await self.app(scope, limited_receive, send)
 
 
 class Review(BaseModel):
@@ -59,6 +104,7 @@ async def load_checkpoint(app: FastAPI):
 
 
 app = FastAPI(title="Game Review Sentiment API", lifespan=load_checkpoint)
+app.add_middleware(PredictBodyLimit)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 

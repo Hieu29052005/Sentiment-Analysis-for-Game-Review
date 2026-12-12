@@ -137,7 +137,10 @@ form.addEventListener("submit", async (event) => {
     }
 
     resetResult();
-    if (response.status === 422 && payload.detail?.code === "review_too_long") {
+    if (response.status === 413 && payload.detail?.code === "request_too_large") {
+      const maxKiB = payload.detail.max_bytes / 1024;
+      showError(`Dữ liệu gửi đi vượt giới hạn ${maxKiB} KiB. Hãy rút ngắn review rồi thử lại.`, true);
+    } else if (response.status === 422 && payload.detail?.code === "review_too_long") {
       const { tokens, max_tokens: maxTokens } = payload.detail;
       showError(`Review có ${tokens} ${unit}, vượt giới hạn ${maxTokens}. Hãy rút ngắn rồi thử lại.`, true);
     } else if (response.status === 422 && payload.detail?.code === "empty_review") {

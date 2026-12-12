@@ -24,6 +24,8 @@ Mở [giao diện local](http://127.0.0.1:8000/) khi Uvicorn đã sẵn sàng. B
 
 Gửi `POST /predict` với JSON có trường `text` chứa review tiếng Anh. Trường `model` nhận `roberta`, `lstm` hoặc `xgboost`, mặc định là `roberta`. HTTP 200 trả về `model`, `label` và `scores` cho ba nhãn `mixed`, `negative` và `positive`.
 
+Toàn bộ phần thân JSON của `POST /predict` được giới hạn ở 16 KiB (16.384 byte), bao gồm cả tên trường và ký tự phân cách. Khi vượt mức này, API trả HTTP 413 với `detail.code` là `request_too_large` và `detail.max_bytes` là `16384` trước khi phân tích JSON và đếm token.
+
 RoBERTa và XGBoost giới hạn 256 token theo tokenizer tương ứng. LSTM giới hạn 200 từ, tách theo khoảng trắng. Review quá dài trả HTTP 422 với mã `review_too_long`, độ dài đo được và giới hạn trong `detail.tokens` và `detail.max_tokens`. XGBoost trả HTTP 503 với mã `model_loading` trong lúc nạp EmbeddingGemma và `model_unavailable` nếu thiếu quyền tải hoặc không nạp được.
 
 Khi nhận `model_loading` từ XGBoost, giao diện giữ nguyên review và tự gửi lại yêu cầu mỗi 4 giây, trong tối đa 2 phút tính từ lần bấm Phân tích.
