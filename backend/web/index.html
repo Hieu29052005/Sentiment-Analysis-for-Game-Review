@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phân tích cảm xúc đánh giá game</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Red+Hat+Mono:wght@500&amp;family=Rubik:wght@400;500&amp;display=swap">
+  <link rel="stylesheet" href="/static/review.css?v=2">
+  <script src="/static/review.js?v=3" defer></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="intro">
+      <img class="intro-image" src="https://lh3.googleusercontent.com/aida/ALJJyrA3t1ffdtVuwpRK1QFppdrWGWsnuUWmoUAu9SaCR93VRj2YI-RW4j7TxKQs_lKA7Z8PAf9AsLmq1WgIATnDN7UlpxDm0Q-02oHROuIQhrG0ifs8-Xu93dFCm6wB4MS263neMbcvM9Jg0fEQ56mYjvLERGKXVm11BmN-p1yCrNbshRgeV9CBnmX3L_sTbTfI4Mu3T6J0r5J4AGQB06oUJJq42DrSkhUpn_V5--KngKuYjaydMQGAjZedEUUumzGRSiU" alt="" referrerpolicy="no-referrer">
+      <div class="intro-content">
+        <h1>Phân tích cảm xúc đánh giá game</h1>
+        <p>Dán một review game bằng tiếng Anh để xem mô hình dự đoán cảm xúc.</p>
+      </div>
+    </header>
+
+    <div class="panels">
+      <form class="panel" id="review-form" aria-labelledby="review-label">
+        <div class="model-field">
+          <label for="model">Mô hình</label>
+          <select id="model">
+            <option value="roberta" data-limit="256" data-unit="token">RoBERTa</option>
+            <option value="lstm" data-limit="200" data-unit="từ">LSTM</option>
+            <option value="xgboost" data-limit="256" data-unit="token">XGBoost</option>
+          </select>
+          <p class="hint" id="gemma-terms" hidden>XGBoost dùng EmbeddingGemma theo
+            <a href="https://gemma.ai/resources/terms/" target="_blank" rel="noopener">điều khoản Gemma</a>
+            và <a href="https://gemma.ai/resources/prohibited_use_policy/" target="_blank" rel="noopener">chính sách sử dụng của Google</a>.
+          </p>
+        </div>
+        <div class="panel-title">
+          <label id="review-label" for="review">Review tiếng Anh</label>
+          <button class="secondary" id="sample" type="button">Dùng ví dụ</button>
+        </div>
+
+        <textarea id="review" rows="8"
+          placeholder="Ví dụ: The combat feels crisp and the world design is breathtaking."
+          aria-describedby="token-helper review-error"></textarea>
+
+        <p class="error" id="review-error" role="alert"></p>
+        <div class="form-footer">
+          <span class="hint" id="token-helper">Tối đa 256 token</span>
+          <button class="primary" id="analyze" type="submit">Phân tích</button>
+        </div>
+      </form>
+
+      <section class="panel" aria-labelledby="result-heading">
+        <header class="panel-title result-heading">
+          <h2 id="result-heading">Kết quả phân tích</h2>
+          <span class="hint" id="result-model">RoBERTa</span>
+        </header>
+        <p class="sr-only" id="result-announcement" role="status"></p>
+        <p class="result-empty" id="result-empty">Kết quả sẽ xuất hiện sau khi phân tích.</p>
+
+        <div id="result-content" hidden>
+          <p class="result-label" id="result-label"></p>
+          <div class="score-row" data-sentiment="positive">
+            <div class="score-heading">
+              <label for="bar-positive">Tích cực</label>
+              <span id="score-positive"></span>
+            </div>
+            <progress id="bar-positive" max="1" value="0"></progress>
+          </div>
+          <div class="score-row" data-sentiment="mixed">
+            <div class="score-heading">
+              <label for="bar-mixed">Trái chiều</label>
+              <span id="score-mixed"></span>
+            </div>
+            <progress id="bar-mixed" max="1" value="0"></progress>
+          </div>
+          <div class="score-row" data-sentiment="negative">
+            <div class="score-heading">
+              <label for="bar-negative">Tiêu cực</label>
+              <span id="score-negative"></span>
+            </div>
+            <progress id="bar-negative" max="1" value="0"></progress>
+          </div>
+          <p class="hint">Điểm của mô hình</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,162 @@
+const form = document.getElementById("review-form");
+const review = document.getElementById("review");
+const model = document.getElementById("model");
+const gemmaTerms = document.getElementById("gemma-terms");
+const tokenHelper = document.getElementById("token-helper");
+const resultModel = document.getElementById("result-model");
+const analyze = document.getElementById("analyze");
+const sample = document.getElementById("sample");
+const alert = document.getElementById("review-error");
+const emptyResult = document.getElementById("result-empty");
+const result = document.getElementById("result-content");
+const resultLabel = document.getElementById("result-label");
+const announcement = document.getElementById("result-announcement");
+const labels = { positive: "Tích cực", mixed: "Trái chiều", negative: "Tiêu cực" };
+const formatScore = new Intl.NumberFormat("vi", {
+  style: "percent",
+  maximumFractionDigits: 2,
+});
+const example = "I loved the gameplay and would recommend this game.";
+const idleMessage = emptyResult.textContent.trim();
+const requestTimeoutMs = 30_000;
+const xgboostRetryIntervalMs = 4_000;
+const xgboostWaitMs = 120_000;
+const xgboostLoadingMessage = "XGBoost đang nạp bộ embedding. Demo sẽ tự thử lại khi mô hình sẵn sàng.";
+
+function resetResult() {
+  result.hidden = true;
+  emptyResult.hidden = false;
+  emptyResult.textContent = idleMessage;
+  alert.textContent = "";
+  announcement.textContent = "";
+  review.removeAttribute("aria-invalid");
+}
+
+function showError(message, invalidReview = false) {
+  alert.textContent = message;
+  if (invalidReview) {
+    review.setAttribute("aria-invalid", "true");
+    review.focus();
+  }
+}
+
+function displayPrediction(prediction, requestedModel) {
+  const key = prediction?.label;
+  const scores = prediction?.scores;
+  const sentiments = Object.keys(labels);
+  if (prediction?.model !== requestedModel || !Object.hasOwn(labels, key) || !sentiments.every((sentiment) => {
+    const score = scores?.[sentiment];
+    return Number.isFinite(score) && score >= 0 && score <= 1;
+  })) {
+    throw new Error("Invalid prediction response");
+  }
+
+  resultLabel.textContent = labels[key];
+  resultLabel.dataset.sentiment = key;
+  for (const sentiment of sentiments) {
+    document.getElementById(`score-${sentiment}`).textContent = formatScore.format(scores[sentiment]);
+    document.getElementById(`bar-${sentiment}`).value = scores[sentiment];
+  }
+
+  emptyResult.hidden = true;
+  result.hidden = false;
+  announcement.textContent = `Kết quả: ${labels[key]}, điểm ${formatScore.format(scores[key])}.`;
+}
+
+async function requestPrediction(text, requestedModel) {
+  const body = JSON.stringify({ text, model: requestedModel });
+  const deadline = performance.now() + xgboostWaitMs;
+  let timeoutMs = requestTimeoutMs;
+
+  while (true) {
+    const response = await fetch("/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const payload = await response.json();
+    if (requestedModel !== "xgboost" || response.status !== 503 || payload.detail?.code !== "model_loading") {
+      return { response, payload };
+    }
+
+    if (deadline - performance.now() <= xgboostRetryIntervalMs) return { response, payload };
+
+    if (emptyResult.textContent !== xgboostLoadingMessage) {
+      emptyResult.textContent = xgboostLoadingMessage;
+      announcement.textContent = xgboostLoadingMessage;
+    }
+    await new Promise((resolve) => setTimeout(resolve, xgboostRetryIntervalMs));
+
+    const remainingMs = Math.floor(deadline - performance.now());
+    if (remainingMs <= 0) return { response, payload };
+    timeoutMs = Math.min(requestTimeoutMs, remainingMs);
+  }
+}
+
+review.addEventListener("input", resetResult);
+model.addEventListener("change", () => {
+  const option = model.selectedOptions[0];
+  tokenHelper.textContent = `Tối đa ${option.dataset.limit} ${option.dataset.unit}`;
+  resultModel.textContent = option.label;
+  gemmaTerms.hidden = option.value !== "xgboost";
+  resetResult();
+});
+sample.addEventListener("click", () => {
+  review.value = example;
+  resetResult();
+  review.focus();
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (analyze.disabled) return;
+
+  resetResult();
+  const text = review.value.trim();
+  if (!text) {
+    showError("Nhập một review game bằng tiếng Anh.", true);
+    return;
+  }
+
+  analyze.disabled = true;
+  sample.disabled = true;
+  model.disabled = true;
+  review.readOnly = true;
+  form.setAttribute("aria-busy", "true");
+  emptyResult.textContent = "Đang phân tích review…";
+  announcement.textContent = "Đang phân tích review.";
+  const requestedModel = model.value;
+  const unit = model.selectedOptions[0].dataset.unit;
+
+  try {
+    const { response, payload } = await requestPrediction(text, requestedModel);
+    if (response.ok) {
+      displayPrediction(payload, requestedModel);
+      return;
+    }
+
+    resetResult();
+    if (response.status === 422 && payload.detail?.code === "review_too_long") {
+      const { tokens, max_tokens: maxTokens } = payload.detail;
+      showError(`Review có ${tokens} ${unit}, vượt giới hạn ${maxTokens}. Hãy rút ngắn rồi thử lại.`, true);
+    } else if (response.status === 422 && payload.detail?.code === "empty_review") {
+      showError("Nhập một review game bằng tiếng Anh.", true);
+    } else if (response.status === 503 && payload.detail?.code === "model_loading") {
+      showError("XGBoost vẫn đang nạp. Review đã được giữ để bạn thử lại.");
+    } else if (response.status === 503 && payload.detail?.code === "model_unavailable") {
+      showError("Mô hình này hiện chưa sẵn sàng. Bạn có thể chọn mô hình khác.");
+    } else {
+      showError("Không thể phân tích review lúc này. Hãy thử lại.");
+    }
+  } catch {
+    resetResult();
+    showError("Không thể phân tích review lúc này. Hãy thử lại.");
+  } finally {
+    form.removeAttribute("aria-busy");
+    analyze.disabled = false;
+    sample.disabled = false;
+    model.disabled = false;
+    review.readOnly = false;
+  }
+});
