@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phân tích cảm xúc đánh giá game</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Red+Hat+Mono:wght@500&amp;family=Rubik:wght@400;500&amp;display=swap">
-  <link rel="stylesheet" href="/static/review.css?v=3">
-  <script src="/static/review.js?v=6" defer></script>
+  <link rel="stylesheet" href="/static/review.css?v=4">
+  <script src="/static/review.js?v=7" defer></script>
 </head>
 <body>
   <main class="workspace">
@@ -91,6 +91,10 @@
           </div>
           <p class="hint">Điểm của mô hình</p>
           <div id="translation" hidden>
+            <div id="normalization" hidden>
+              <h3>Tiếng Việt sau khi chuẩn hóa</h3>
+              <p id="normalized-text"></p>
+            </div>
             <h3>Bản dịch dùng để phân tích</h3>
             <p lang="en" id="translated-text"></p>
             <p class="hint">Dịch tự động bằng <a href="https://github.com/Helsinki-NLP/Opus-MT" target="_blank" rel="noopener">OPUS-MT</a> (J. Tiedemann và S. Thottingal, 2020, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Bản dịch có thể sai nghĩa.</p>

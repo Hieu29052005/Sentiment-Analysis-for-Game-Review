@@ -2,38 +2,27 @@
 
 import os
 import re
-import unicodedata
 from pathlib import Path
 from threading import Lock
 
-# Vietnamese-specific letters and tone marks, plus short common phrases.
-# Avoid treating a lone borrowed word such as "café" in English as Vietnamese.
-VI_MARK = re.compile(r"[ăđơưạ-ỹ]")
-VI_WORD = re.compile(
-    r"\b(?:tôi|mình|không|quá|thích|chán|yêu|này|và|khá|trò|rác|vãi|nhàm|"
-    r"có|chê|kém|tuy|là|hài|mua game|tro choi|toi (?:rat|thich|khong)|"
-    r"game (?:nay|hay|chan|rat|te|do qua|qua te)|do hoa|rat (?:hay|te|chan))\b"
-)
+from .vietnamese import normalize_review
+
 SOURCE_LIMIT = 512
 CHUNK_LIMIT = 96
 OUTPUT_LIMIT = 160
-LAG_PHRASE = re.compile(r"\b(?:bị\s+)?giật[\s,/-]+lag\b", re.IGNORECASE)
 
 
 def normalize_sentence(sentence: str) -> str:
-    # In gaming, “giật lag” describes stuttering. The generic translator can
-    # misread “giật” as a physical movement and discard the performance issue.
-    sentence = LAG_PHRASE.sub("chạy chậm vì lag", sentence.strip())
+    sentence = normalize_review(sentence)
     # The sentence-level translator handles complete sentences more reliably.
     if sentence and sentence[-1].isalnum():
         sentence += "."
     return sentence[:1].upper() + sentence[1:]
 
 
-def is_vietnamese(text: str) -> bool:
-    folded = unicodedata.normalize("NFC", text.casefold())
-    return bool(VI_MARK.search(folded) or VI_WORD.search(folded)
-                or folded.strip(" .!?") in {"hay", "vui", "chan qua", "qua hay"})
+def prepare_vietnamese(text: str) -> str:
+    sentences = re.split(r"(?<=[.!?…])\s+|[\r\n]+", text)
+    return "\n".join(normalize_sentence(s) for s in sentences if s.strip())
 
 
 class TranslationTooLong(ValueError):
@@ -63,9 +52,7 @@ class VietnameseTranslator:
 
     def translate(self, text: str) -> str:
         # OPUS-MT translates one sentence at a time. Keep all chunks in input order.
-        source = unicodedata.normalize("NFC", text).rstrip("\\").strip()
-        sentences = re.split(r"(?<=[.!?…])\s+|[\r\n]+", source)
-        encoded = self.sp.encode([normalize_sentence(s) for s in sentences if s.strip()], out_type=str)
+        encoded = self.sp.encode(text.splitlines(), out_type=str)
         count = sum(map(len, encoded))
         if count > SOURCE_LIMIT:
             raise TranslationTooLong(count)

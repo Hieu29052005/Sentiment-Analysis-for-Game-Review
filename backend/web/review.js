@@ -4,6 +4,8 @@ const model = document.getElementById("model");
 const language = document.getElementById("language");
 const translation = document.getElementById("translation");
 const translatedText = document.getElementById("translated-text");
+const normalization = document.getElementById("normalization");
+const normalizedText = document.getElementById("normalized-text");
 const originalNote = document.getElementById("original-note");
 const gemmaTerms = document.getElementById("gemma-terms");
 const tokenHelper = document.getElementById("token-helper");
@@ -30,6 +32,8 @@ function resetResult() {
   translation.hidden = true;
   originalNote.hidden = true;
   translatedText.textContent = "";
+  normalizedText.textContent = "";
+  normalization.hidden = true;
   result.hidden = true;
   emptyResult.hidden = false;
   emptyResult.textContent = idleMessage;
@@ -58,6 +62,10 @@ function displayPrediction(prediction, requestedModel) {
   }
 
   const translated = prediction.source_language === "vi";
+  const normalized = prediction.normalized_text || "";
+  normalizedText.textContent = normalized;
+  normalization.hidden = !translated || !normalized ||
+    normalized.replace(/\s+/g, " ") === review.value.trim().replace(/\s+/g, " ");
   translatedText.textContent = prediction.translated_text || "";
   translation.hidden = !translated;
   originalNote.hidden = translated || language.value !== "auto";

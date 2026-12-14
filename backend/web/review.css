@@ -67,7 +67,8 @@ button:focus-visible, textarea:focus-visible, select:focus-visible {
   padding-top: 1rem;
 }
 #translation h3 { font: 600 1rem var(--heading-font); margin: 0; }
-#translated-text { margin: .5rem 0; overflow-wrap: anywhere; }
+#translated-text, #normalized-text { margin: .5rem 0; overflow-wrap: anywhere; }
+#normalization { margin-bottom: 1rem; }
 
 .workspace {
   width: min(100% - 3rem, 64rem);

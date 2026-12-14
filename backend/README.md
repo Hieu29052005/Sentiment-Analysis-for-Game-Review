@@ -23,7 +23,9 @@ Expand-Archive -LiteralPath vi-en.zip -DestinationPath .
 $env:VI_EN_MODEL_DIR = (Resolve-Path translate-vi_en-1_9).Path
 ```
 
-Bộ dịch chạy trên CPU của server và nạp khi gặp yêu cầu tiếng Việt đầu tiên. Review không được gửi tới API dịch bên ngoài. Tự nhận diện dựa vào dấu và một số cụm từ tiếng Việt. Với câu ngắn, không dấu hoặc trộn ngôn ngữ, người dùng có thể chọn ngôn ngữ thủ công. Hãy kiểm tra bản dịch hiển thị vì lỗi dịch có thể làm đổi cảm xúc.
+Bộ dịch chạy trên CPU của server và nạp khi gặp yêu cầu tiếng Việt đầu tiên. Review không được gửi tới API dịch bên ngoài. Chế độ tự nhận diện dựa trên dấu và các cụm từ đặc trưng. Có thể chọn ngôn ngữ thủ công nếu câu quá ngắn hoặc trộn ngôn ngữ.
+
+Với tiếng Việt, `vietnamese.py` ưu tiên cụm dài nhất trong từ điển review game để bổ sung dấu, sau đó chuyển tiếng lóng thành cách diễn đạt thông thường trước khi dịch. Ví dụ, “pha dao” thành “phá đảo”, rồi thành “hoàn thành trò chơi”. Quy tắc chỉ bao phủ một số cách viết và có thể hiểu sai từ đa nghĩa. Người dùng có thể xem bản chuẩn hóa và bản dịch, chỉnh lại câu gốc rồi thử lại. Tiếng Anh bỏ qua cả hai bước.
 
 ## Thử trên giao diện web
 
@@ -37,7 +39,7 @@ Mở [giao diện local](http://127.0.0.1:8000/) khi Uvicorn đã sẵn sàng. B
 
 Gửi `POST /predict` với JSON như `{"text":"Tôi rất thích trò chơi này.","model":"lstm","language":"auto"}`. Trường `model` nhận `roberta`, `lstm` hoặc `xgboost`, mặc định là `roberta`. Trường tùy chọn `language` mặc định là `auto`, dùng `vi` để bắt buộc dịch hoặc `en` để bỏ qua dịch. HTTP 200 trả về `model`, `label`, `scores`, `source_language` và `translated_text` (null nếu không dịch).
 
-Đầu vào tiếng Việt tối đa 512 token theo SentencePiece của bộ dịch. Vượt giới hạn trả HTTP 422 `translation_too_long`. Nếu dịch thất bại, API trả HTTP 503 `translation_unavailable`. Sau khi dịch, giới hạn của từng mô hình áp dụng cho bản tiếng Anh. Nếu vượt, lỗi `review_too_long` có thêm `detail.translated=true`.
+Trường `normalized_text` chứa tiếng Việt sau chuẩn hóa, hoặc null với tiếng Anh. Đầu vào tiếng Việt sau chuẩn hóa tối đa 512 token theo SentencePiece của bộ dịch. Vượt giới hạn trả HTTP 422 `translation_too_long`. Nếu dịch thất bại, API trả HTTP 503 `translation_unavailable`. Sau khi dịch, giới hạn của từng mô hình áp dụng cho bản tiếng Anh. Nếu vượt, lỗi `review_too_long` có thêm `detail.translated=true`.
 
 Toàn bộ phần thân JSON của `POST /predict` được giới hạn ở 16 KiB (16.384 byte), bao gồm cả tên trường và ký tự phân cách. Khi vượt mức này, API trả HTTP 413 với `detail.code` là `request_too_large` và `detail.max_bytes` là `16384` trước khi phân tích JSON và đếm token.
 

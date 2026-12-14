@@ -14,8 +14,9 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .translation import (
-    SOURCE_LIMIT, TranslationTooLong, TranslationUnavailable, is_vietnamese, translate_to_english,
+    SOURCE_LIMIT, TranslationTooLong, TranslationUnavailable, prepare_vietnamese, translate_to_english,
 )
+from .vietnamese import is_vietnamese
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -80,6 +81,7 @@ class Prediction(BaseModel):
     scores: dict[str, float]
     source_language: Literal["vi", "en"]
     translated_text: str | None
+    normalized_text: str | None = None
 
 
 class PredictionError(BaseModel):
@@ -179,9 +181,11 @@ def run_prediction(predictor, model: ModelName, text: str, language: Language = 
     from .predictors import ReviewTooLong
 
     vietnamese = language == "vi" or (language == "auto" and is_vietnamese(text))
+    normalized = None
     try:
         if vietnamese:
-            text = translate_to_english(text)
+            normalized = prepare_vietnamese(text)
+            text = translate_to_english(normalized)
         scores = predictor.predict(text)
     except TranslationTooLong as error:
         raise HTTPException(422, detail={
@@ -209,4 +213,5 @@ def run_prediction(predictor, model: ModelName, text: str, language: Language = 
         model=model, label=max(scores, key=scores.__getitem__), scores=scores,
         source_language="vi" if vietnamese else "en",
         translated_text=text if vietnamese else None,
+        normalized_text=normalized,
     )

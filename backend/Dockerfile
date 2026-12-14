@@ -35,7 +35,7 @@ ADD --chmod=0444 --checksum=sha256:4229edd5ed5a0b9acd87337c4fd192cacf7b682109e95
 RUN chmod 0755 roberta_run lstm_run xgboost
 
 COPY --from=translation /models/translate-vi_en-1_9/ translate-vi_en-1_9/
-COPY app.py lstm_model.py predictors.py translation.py backend/
+COPY app.py lstm_model.py predictors.py translation.py vietnamese.py backend/
 COPY web/ backend/web/
 USER 10001:10001
 EXPOSE 8080
