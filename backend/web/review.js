@@ -1,6 +1,10 @@
 const form = document.getElementById("review-form");
 const review = document.getElementById("review");
 const model = document.getElementById("model");
+const language = document.getElementById("language");
+const translation = document.getElementById("translation");
+const translatedText = document.getElementById("translated-text");
+const originalNote = document.getElementById("original-note");
 const gemmaTerms = document.getElementById("gemma-terms");
 const tokenHelper = document.getElementById("token-helper");
 const resultModel = document.getElementById("result-model");
@@ -17,11 +21,15 @@ const formatScore = new Intl.NumberFormat("vi", {
   maximumFractionDigits: 2,
 });
 const example = "I loved the gameplay and would recommend this game.";
+const exampleVi = "Tôi rất thích trò chơi này. Đồ họa đẹp và lối chơi rất thú vị.";
 const idleMessage = emptyResult.textContent.trim();
 const requestTimeoutMs = 40_000;
 const maxWaitMs = 180_000;
 
 function resetResult() {
+  translation.hidden = true;
+  originalNote.hidden = true;
+  translatedText.textContent = "";
   result.hidden = true;
   emptyResult.hidden = false;
   emptyResult.textContent = idleMessage;
@@ -49,6 +57,10 @@ function displayPrediction(prediction, requestedModel) {
     throw new Error("Invalid prediction response");
   }
 
+  const translated = prediction.source_language === "vi";
+  translatedText.textContent = prediction.translated_text || "";
+  translation.hidden = !translated;
+  originalNote.hidden = translated || language.value !== "auto";
   resultLabel.textContent = labels[key];
   resultLabel.dataset.sentiment = key;
   for (const sentiment of sentiments) {
@@ -69,7 +81,7 @@ function showWaiting(message) {
 }
 
 async function requestPrediction(text, requestedModel) {
-  const body = JSON.stringify({ text, model: requestedModel });
+  const body = JSON.stringify({ text, model: requestedModel, language: language.value });
   const deadline = performance.now() + maxWaitMs;
   let backoffMs = 1_000;
 
@@ -87,7 +99,7 @@ async function requestPrediction(text, requestedModel) {
       // A gateway error can contain plain text or HTML instead of JSON.
       const payload = await response.json().catch(() => null);
       const code = payload?.detail?.code;
-      if (code === "model_unavailable" || ![429, 502, 503, 504].includes(response.status)) {
+      if (["model_unavailable", "translation_unavailable"].includes(code) || ![429, 502, 503, 504].includes(response.status)) {
         return { response, payload };
       }
       if (code === "model_loading") {
@@ -112,15 +124,19 @@ async function requestPrediction(text, requestedModel) {
 }
 
 review.addEventListener("input", resetResult);
+language.addEventListener("change", () => {
+  review.placeholder = "Ví dụ: " + (language.value === "en" ? example : exampleVi);
+  resetResult();
+});
 model.addEventListener("change", () => {
   const option = model.selectedOptions[0];
-  tokenHelper.textContent = `Tối đa ${option.dataset.limit} ${option.dataset.unit}`;
+  tokenHelper.textContent = `Bản tiếng Anh tối đa ${option.dataset.limit} ${option.dataset.unit}`;
   resultModel.textContent = option.label;
   gemmaTerms.hidden = option.value !== "xgboost";
   resetResult();
 });
 sample.addEventListener("click", () => {
-  review.value = example;
+  review.value = language.value === "en" ? example : exampleVi;
   resetResult();
   review.focus();
 });
@@ -132,13 +148,14 @@ form.addEventListener("submit", async (event) => {
   resetResult();
   const text = review.value.trim();
   if (!text) {
-    showError("Nhập một review game bằng tiếng Anh.", true);
+    showError("Nhập review bằng tiếng Việt hoặc tiếng Anh.", true);
     return;
   }
 
   analyze.disabled = true;
   sample.disabled = true;
   model.disabled = true;
+  language.disabled = true;
   review.readOnly = true;
   form.setAttribute("aria-busy", "true");
   emptyResult.textContent = "Đang phân tích review…";
@@ -159,9 +176,14 @@ form.addEventListener("submit", async (event) => {
       showError(`Dữ liệu gửi đi vượt giới hạn ${maxKiB} KiB. Hãy rút ngắn review rồi thử lại.`, true);
     } else if (response.status === 422 && payload?.detail?.code === "review_too_long") {
       const { tokens, max_tokens: maxTokens } = payload.detail;
-      showError(`Review có ${tokens} ${unit}, vượt giới hạn ${maxTokens}. Hãy rút ngắn rồi thử lại.`, true);
+      const source = payload.detail.translated ? "Bản dịch tiếng Anh" : "Review";
+      showError(`${source} có ${tokens} ${unit}, vượt giới hạn ${maxTokens}. Hãy rút ngắn review rồi thử lại.`, true);
+    } else if (response.status === 422 && payload?.detail?.code === "translation_too_long") {
+      showError(`Review tiếng Việt vượt giới hạn ${payload.detail.max_tokens} token của bộ dịch. Hãy rút ngắn rồi thử lại.`, true);
+    } else if (response.status === 503 && payload?.detail?.code === "translation_unavailable") {
+      showError("Chưa dịch được review. Hãy thử lại hoặc nhập bản tiếng Anh.");
     } else if (response.status === 422 && payload?.detail?.code === "empty_review") {
-      showError("Nhập một review game bằng tiếng Anh.", true);
+      showError("Nhập review bằng tiếng Việt hoặc tiếng Anh.", true);
     } else if (response.status === 503 && payload?.detail?.code === "model_unavailable") {
       showError("Mô hình này hiện chưa sẵn sàng. Bạn có thể chọn mô hình khác.");
     } else {
@@ -175,6 +197,7 @@ form.addEventListener("submit", async (event) => {
     analyze.disabled = false;
     sample.disabled = false;
     model.disabled = false;
+    language.disabled = false;
     review.readOnly = false;
   }
 });

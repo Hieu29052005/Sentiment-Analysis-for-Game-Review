@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phân tích cảm xúc đánh giá game</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Red+Hat+Mono:wght@500&amp;family=Rubik:wght@400;500&amp;display=swap">
-  <link rel="stylesheet" href="/static/review.css?v=2">
-  <script src="/static/review.js?v=5" defer></script>
+  <link rel="stylesheet" href="/static/review.css?v=3">
+  <script src="/static/review.js?v=6" defer></script>
 </head>
 <body>
   <main class="workspace">
@@ -14,36 +14,46 @@
       <img class="intro-image" src="https://lh3.googleusercontent.com/aida/ALJJyrA3t1ffdtVuwpRK1QFppdrWGWsnuUWmoUAu9SaCR93VRj2YI-RW4j7TxKQs_lKA7Z8PAf9AsLmq1WgIATnDN7UlpxDm0Q-02oHROuIQhrG0ifs8-Xu93dFCm6wB4MS263neMbcvM9Jg0fEQ56mYjvLERGKXVm11BmN-p1yCrNbshRgeV9CBnmX3L_sTbTfI4Mu3T6J0r5J4AGQB06oUJJq42DrSkhUpn_V5--KngKuYjaydMQGAjZedEUUumzGRSiU" alt="" referrerpolicy="no-referrer">
       <div class="intro-content">
         <h1>Phân tích cảm xúc đánh giá game</h1>
-        <p>Dán một review game bằng tiếng Anh để xem mô hình dự đoán cảm xúc.</p>
+        <p>Nhập review bằng tiếng Việt hoặc tiếng Anh. Demo tự dịch tiếng Việt sang tiếng Anh trước khi phân tích.</p>
       </div>
     </header>
 
     <div class="panels">
       <form class="panel" id="review-form" aria-labelledby="review-label">
-        <div class="model-field">
-          <label for="model">Mô hình</label>
-          <select id="model">
-            <option value="roberta" data-limit="256" data-unit="token">RoBERTa</option>
-            <option value="lstm" data-limit="200" data-unit="từ">LSTM</option>
-            <option value="xgboost" data-limit="256" data-unit="token">XGBoost</option>
-          </select>
-          <p class="hint" id="gemma-terms" hidden>XGBoost dùng EmbeddingGemma theo
-            <a href="https://gemma.ai/resources/terms/" target="_blank" rel="noopener">điều khoản Gemma</a>
-            và <a href="https://gemma.ai/resources/prohibited_use_policy/" target="_blank" rel="noopener">chính sách sử dụng của Google</a>.
-          </p>
+        <div class="input-options">
+          <div class="model-field">
+            <label for="model">Mô hình</label>
+            <select id="model">
+              <option value="roberta" data-limit="256" data-unit="token">RoBERTa</option>
+              <option value="lstm" data-limit="200" data-unit="từ">LSTM</option>
+              <option value="xgboost" data-limit="256" data-unit="token">XGBoost</option>
+            </select>
+          </div>
+          <div class="model-field">
+            <label for="language">Ngôn ngữ review</label>
+            <select id="language">
+              <option value="auto">Tự nhận diện</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="en">Tiếng Anh</option>
+            </select>
+          </div>
         </div>
+        <p class="hint" id="gemma-terms" hidden>XGBoost dùng EmbeddingGemma theo
+          <a href="https://gemma.ai/resources/terms/" target="_blank" rel="noopener">điều khoản Gemma</a>
+          và <a href="https://gemma.ai/resources/prohibited_use_policy/" target="_blank" rel="noopener">chính sách sử dụng của Google</a>.
+        </p>
         <div class="panel-title">
-          <label id="review-label" for="review">Review tiếng Anh</label>
+          <label id="review-label" for="review">Nội dung review</label>
           <button class="secondary" id="sample" type="button">Dùng ví dụ</button>
         </div>
 
         <textarea id="review" rows="8"
-          placeholder="Ví dụ: The combat feels crisp and the world design is breathtaking."
+          placeholder="Ví dụ: Tôi rất thích trò chơi này. Đồ họa đẹp và lối chơi rất thú vị."
           aria-describedby="token-helper review-error"></textarea>
 
         <p class="error" id="review-error" role="alert"></p>
         <div class="form-footer">
-          <span class="hint" id="token-helper">Tối đa 256 token</span>
+          <span class="hint" id="token-helper">Bản tiếng Anh tối đa 256 token</span>
           <button class="primary" id="analyze" type="submit">Phân tích</button>
         </div>
       </form>
@@ -80,6 +90,12 @@
             <progress id="bar-negative" max="1" value="0"></progress>
           </div>
           <p class="hint">Điểm của mô hình</p>
+          <div id="translation" hidden>
+            <h3>Bản dịch dùng để phân tích</h3>
+            <p lang="en" id="translated-text"></p>
+            <p class="hint">Dịch tự động bằng <a href="https://github.com/Helsinki-NLP/Opus-MT" target="_blank" rel="noopener">OPUS-MT</a> (J. Tiedemann và S. Thottingal, 2020, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Bản dịch có thể sai nghĩa.</p>
+          </div>
+          <p class="hint" id="original-note" hidden>Đã phân tích trực tiếp bằng tiếng Anh. Nếu review là tiếng Việt, hãy chọn “Tiếng Việt” và thử lại.</p>
         </div>
       </section>
     </div>

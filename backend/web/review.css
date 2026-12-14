@@ -37,10 +37,17 @@ button:focus-visible, textarea:focus-visible, select:focus-visible {
   outline-offset: 3px;
 }
 
+.input-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
 .model-field {
   display: grid;
   gap: .5rem;
-  margin-bottom: 1rem;
+  min-width: 0;
 }
 
 .model-field select {
@@ -52,7 +59,15 @@ button:focus-visible, textarea:focus-visible, select:focus-visible {
   border: 1px solid var(--outline);
   border-radius: .5rem;
 }
-.model-field a { color: var(--primary); }
+.panel a { color: var(--primary); }
+#gemma-terms { margin-bottom: 1rem; }
+#translation, #original-note {
+  border-top: 1px solid var(--outline);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+#translation h3 { font: 600 1rem var(--heading-font); margin: 0; }
+#translated-text { margin: .5rem 0; overflow-wrap: anywhere; }
 
 .workspace {
   width: min(100% - 3rem, 64rem);

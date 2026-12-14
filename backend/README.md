@@ -12,6 +12,19 @@ Backend nạp `model.safetensors`, `config.json`, `tokenizer.json` và `tokenize
 
 LSTM dùng `lstm_run/model.pt`, `tokenizer.pkl` và `config.json`. XGBoost dùng `xgboost/xgboost_model.json`, `config.json` và [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m). Dùng `HF_TOKEN` chỉ đọc có quyền với EmbeddingGemma hoặc trỏ `EMBEDDINGGEMMA_DIR` đến bản đã tải hợp lệ. Trên Railway, lưu token dưới dạng biến service đã seal.
 
+## Dịch tiếng Việt
+
+Dockerfile tải và xác minh SHA-256 của [gói Argos Việt–Anh 1.9](https://argos-net.com/v1/translate-vi_en-1_9.argosmodel) khi build. Gói này dựa trên OPUS-MT của Jörg Tiedemann và Santhosh Thottingal (2020), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Khi chạy Python trực tiếp, tải và giải nén trước khi khởi động Uvicorn.
+
+```powershell
+Invoke-WebRequest 'https://argos-net.com/v1/translate-vi_en-1_9.argosmodel' -OutFile vi-en.zip
+if ((Get-FileHash vi-en.zip).Hash -ne 'EBD51B7189B13ECCB9238A5777DE1D343008C4C05284A8B89610242364433953') { throw 'Sai checksum' }
+Expand-Archive -LiteralPath vi-en.zip -DestinationPath .
+$env:VI_EN_MODEL_DIR = (Resolve-Path translate-vi_en-1_9).Path
+```
+
+Bộ dịch chạy trên CPU của server và nạp khi gặp yêu cầu tiếng Việt đầu tiên. Review không được gửi tới API dịch bên ngoài. Tự nhận diện dựa vào dấu và một số cụm từ tiếng Việt. Với câu ngắn, không dấu hoặc trộn ngôn ngữ, người dùng có thể chọn ngôn ngữ thủ công. Hãy kiểm tra bản dịch hiển thị vì lỗi dịch có thể làm đổi cảm xúc.
+
 ## Thử trên giao diện web
 
 Trang dùng bố cục, bảng màu và ảnh nền từ [thiết kế Google Stitch](https://stitch.google.com/projects/5832213008054664698). Các nút và trạng thái dự đoán được nối với backend trong `web/review.js`.
@@ -22,7 +35,9 @@ Mở [giao diện local](http://127.0.0.1:8000/) khi Uvicorn đã sẵn sàng. B
 
 ## Hợp đồng cho UI
 
-Gửi `POST /predict` với JSON có trường `text` chứa review tiếng Anh. Trường `model` nhận `roberta`, `lstm` hoặc `xgboost`, mặc định là `roberta`. HTTP 200 trả về `model`, `label` và `scores` cho ba nhãn `mixed`, `negative` và `positive`.
+Gửi `POST /predict` với JSON như `{"text":"Tôi rất thích trò chơi này.","model":"lstm","language":"auto"}`. Trường `model` nhận `roberta`, `lstm` hoặc `xgboost`, mặc định là `roberta`. Trường tùy chọn `language` mặc định là `auto`, dùng `vi` để bắt buộc dịch hoặc `en` để bỏ qua dịch. HTTP 200 trả về `model`, `label`, `scores`, `source_language` và `translated_text` (null nếu không dịch).
+
+Đầu vào tiếng Việt tối đa 512 token theo SentencePiece của bộ dịch. Vượt giới hạn trả HTTP 422 `translation_too_long`. Nếu dịch thất bại, API trả HTTP 503 `translation_unavailable`. Sau khi dịch, giới hạn của từng mô hình áp dụng cho bản tiếng Anh. Nếu vượt, lỗi `review_too_long` có thêm `detail.translated=true`.
 
 Toàn bộ phần thân JSON của `POST /predict` được giới hạn ở 16 KiB (16.384 byte), bao gồm cả tên trường và ký tự phân cách. Khi vượt mức này, API trả HTTP 413 với `detail.code` là `request_too_large` và `detail.max_bytes` là `16384` trước khi phân tích JSON và đếm token.
 

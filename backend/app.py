@@ -13,12 +13,17 @@ from pydantic import BaseModel
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .translation import (
+    SOURCE_LIMIT, TranslationTooLong, TranslationUnavailable, is_vietnamese, translate_to_english,
+)
+
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_PREDICT_BYTES = 16 * 1024
 INFERENCE_WORKERS = 2
 MAX_WAITING = 16
 ModelName = Literal["roberta", "lstm", "xgboost"]
+Language = Literal["auto", "vi", "en"]
 
 
 class PredictBodyLimit:
@@ -66,12 +71,15 @@ class PredictBodyLimit:
 class Review(BaseModel):
     text: str
     model: ModelName = "roberta"
+    language: Language = "auto"
 
 
 class Prediction(BaseModel):
     model: ModelName
     label: str
     scores: dict[str, float]
+    source_language: Literal["vi", "en"]
+    translated_text: str | None
 
 
 class PredictionError(BaseModel):
@@ -163,15 +171,28 @@ async def predict(review: Review, request: Request) -> Prediction:
     # Bound queued work as well as active CPU jobs. Never block the event loop on inference.
     async with state.slots:
         return await asyncio.get_running_loop().run_in_executor(
-            state.inference, run_prediction, predictor, review.model, text
+            state.inference, run_prediction, predictor, review.model, text, review.language
         )
 
 
-def run_prediction(predictor, model: ModelName, text: str) -> Prediction:
+def run_prediction(predictor, model: ModelName, text: str, language: Language = "auto") -> Prediction:
     from .predictors import ReviewTooLong
 
+    vietnamese = language == "vi" or (language == "auto" and is_vietnamese(text))
     try:
+        if vietnamese:
+            text = translate_to_english(text)
         scores = predictor.predict(text)
+    except TranslationTooLong as error:
+        raise HTTPException(422, detail={
+            "code": "translation_too_long", "message": "Shorten the Vietnamese review.",
+            "tokens": error.count, "max_tokens": SOURCE_LIMIT,
+        }) from error
+    except TranslationUnavailable as error:
+        logger.warning("Translation failed: %s", type(error.__cause__).__name__)
+        raise HTTPException(503, detail={
+            "code": "translation_unavailable", "message": "Cannot translate the review.",
+        }) from error
     except ReviewTooLong as error:
         unit = "words" if model == "lstm" else "tokens"
         detail = PredictionError(
@@ -180,7 +201,12 @@ def run_prediction(predictor, model: ModelName, text: str) -> Prediction:
             tokens=error.count,
             max_tokens=error.limit,
         )
-        raise HTTPException(422, detail=detail.model_dump(exclude_none=True)) from error
+        payload = detail.model_dump(exclude_none=True)
+        if vietnamese:
+            payload["translated"] = True
+        raise HTTPException(422, detail=payload) from error
     return Prediction(
-        model=model, label=max(scores, key=scores.__getitem__), scores=scores
+        model=model, label=max(scores, key=scores.__getitem__), scores=scores,
+        source_language="vi" if vietnamese else "en",
+        translated_text=text if vietnamese else None,
     )
